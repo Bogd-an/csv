@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<title>CSV Переглядач</title>
+<style>
+ body { 
+    font-family: Arial, sans-serif; 
+    padding: 20px; 
+    background-color: #1e1e1e; 
+    color: #d4d4d4; 
+  }
+  table { 
+    border-collapse: collapse; 
+    margin-top: 10px; 
+    width: 100%;
+  }
+  td, th { 
+    border: 1px solid #555; 
+    padding: 5px 10px; 
+    color: #d4d4d4;
+  }
+  td { 
+    min-width: 100px; 
+  }
+  input[type="file"], button, textarea {
+    margin-top: 10px; 
+    background-color: #2d2d2d; 
+    color: #d4d4d4; 
+    border: 1px solid #555; 
+    padding: 5px 10px; 
+    border-radius: 4px;
+  }
+  button:hover {
+    background-color: #3e3e3e;
+    cursor: pointer;
+  }
+  textarea {
+    width: 100%; 
+    height: 50px;
+    resize: vertical;
+  }
+</style>
+</head>
+<body>
+<h1>CSV Переглядач та Редактор</h1>
+
+<input type="file" id="fileInput" accept=".csv">
+<button onclick="downloadCSV()">Зберегти CSV</button>
+<button onclick="copyDataURL()">Копіювати посилання на CSV</button>
+<button onclick="addRow()">Додати ще рядок</button>
+<textarea id="dataURLInput" placeholder="Вставте data URL тут" style="width:100%;height:50px;display: none;"></textarea>
+<button style="display: none;" onclick="loadDataURL()">Завантажити з Data URL</button>
+
+<div id="tableContainer"></div>
+
+<script>
+let csvData = [];
+
+// Парсер CSV
+function parseCSV(text) {
+    return text.split(/\r?\n/).map(row => row.split(','));
+}
+
+// Генератор CSV
+function generateCSV(data) {
+    return data.map(row => row.join(',')).join('\n');
+}
+
+
+// Відображення таблиці
+function renderTable() {
+    const container = document.getElementById('tableContainer');
+    container.innerHTML = '';
+    const table = document.createElement('table');
+    csvData.forEach((row, i) => {
+        const tr = document.createElement('tr');
+        row.forEach((cell, j) => {
+            const td = document.createElement('td');
+            td.contentEditable = true;
+            td.textContent = cell;
+            td.oninput = () => csvData[i][j] = td.textContent;
+            tr.appendChild(td);
+        });
+        table.appendChild(tr);
+    });
+    container.appendChild(table);
+    const endRow = document.querySelector("#tableContainer > table > tr:last-child")
+    if (endRow.childElementCount == 1 && endRow.firstChild.textContent === "") {
+        endRow.remove();
+    }
+
+
+}
+
+// Завантаження CSV з файлу
+document.getElementById('fileInput').addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+        csvData = parseCSV(reader.result);
+        console.log(csvData[csvData.length - 1]);
+        renderTable();
+    };
+    reader.readAsText(file, 'UTF-8');
+});
+
+// Завантаження CSV з Data URL
+function loadDataURL() {
+    const input = document.getElementById('dataURLInput').value;
+    try {
+        const base64 = input.split(',')[1];
+        const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+        const text = new TextDecoder('utf-8').decode(bytes);
+        csvData = parseCSV(text);
+        renderTable();
+    } catch (e) {
+        alert('Невірний Data URL');
+    }
+}
+
+// Збереження CSV в файл
+function downloadCSV() {
+    const csvText = generateCSV(csvData);
+    const blob = new Blob([csvText], {type: 'text/csv;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'file.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+// Копіювання посилання на сайт з Data URL (UTF-8)
+function copyDataURL() {
+    const csvText = generateCSV(csvData);
+    const bytes = new TextEncoder().encode(csvText);
+    let binary = '';
+    bytes.forEach(b => binary += String.fromCharCode(b));
+    const base64 = btoa(binary);
+    const dataURL = encodeURIComponent(`data:text/csv;charset=utf-8;base64,${base64}`);
+    const siteURL = `${window.location.origin}${window.location.pathname}?csv=${dataURL}`;
+    navigator.clipboard.writeText(siteURL).then(() => {
+        alert('Посилання скопійовано у буфер обміну!');
+    });
+}
+
+// Додати новий рядок
+function addRow() {
+    if (csvData.length === 0) {
+        csvData.push(['']); // Перший рядок, якщо таблиця порожня
+    } else {
+        const cols = csvData[0].length;
+        csvData.push(Array(cols).fill(''));
+    }
+    renderTable();
+}
+
+// Автоматичне завантаження CSV з URL параметра
+function loadCSVFromURL() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('csv')) {
+        try {
+            const dataURL = decodeURIComponent(params.get('csv'));
+            const base64 = dataURL.split(',')[1];
+            const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+            const text = new TextDecoder('utf-8').decode(bytes);
+            csvData = parseCSV(text);
+            renderTable();
+        } catch (e) {
+            console.error('Не вдалося завантажити CSV з URL');
+        }
+    }
+}
+
+// Завантажуємо CSV з параметра при старті
+loadCSVFromURL();
+</script>
+</body>
+</html>
