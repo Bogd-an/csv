@@ -23,7 +23,7 @@
   td { 
     min-width: 100px; 
   }
-  input[type="file"], button, textarea {
+  input[type="file"], button, textarea, input[type="text"] {
     margin-top: 10px; 
     background-color: #2d2d2d; 
     color: #d4d4d4; 
@@ -40,12 +40,29 @@
     height: 50px;
     resize: vertical;
   }
+  .toast {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    background-color: #4caf50;
+    color: white;
+    padding: 10px 20px;
+    border-radius: 4px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+    opacity: 0;
+    transition: opacity 0.5s ease-in-out;
+    z-index: 1000;
+  }
+  .toast.show {
+    opacity: 1;
+  }
 </style>
 </head>
 <body>
 <h1>CSV Переглядач та Редактор</h1>
 
 <input type="file" id="fileInput" accept=".csv">
+<input type="text" id="fileNameInput" placeholder="Ім’я файлу без розширення">
 <button onclick="downloadCSV()">Зберегти CSV</button>
 <button onclick="copyDataURL()">Копіювати посилання на CSV</button>
 <button onclick="addRow()">Додати ще рядок</button>
@@ -66,7 +83,6 @@ function parseCSV(text) {
 function generateCSV(data) {
     return data.map(row => row.join(',')).join('\n');
 }
-
 
 // Відображення таблиці
 function renderTable() {
@@ -89,8 +105,6 @@ function renderTable() {
     if (endRow.childElementCount == 1 && endRow.firstChild.textContent === "") {
         endRow.remove();
     }
-
-
 }
 
 // Завантаження CSV з файлу
@@ -100,8 +114,10 @@ document.getElementById('fileInput').addEventListener('change', e => {
     const reader = new FileReader();
     reader.onload = () => {
         csvData = parseCSV(reader.result);
-        console.log(csvData[csvData.length - 1]);
         renderTable();
+        // Авто-встановлення імені файлу
+        const nameInput = document.getElementById('fileNameInput');
+        if (!nameInput.value) nameInput.value = file.name.replace(/\.csv$/i, '');
     };
     reader.readAsText(file, 'UTF-8');
 });
@@ -116,8 +132,21 @@ function loadDataURL() {
         csvData = parseCSV(text);
         renderTable();
     } catch (e) {
-        alert('Невірний Data URL');
+        showToast('Невірний Data URL', 5000);
     }
+}
+
+// Показ спливаючого повідомлення
+function showToast(message, duration = 5000) {
+    const toast = document.createElement('div');
+    toast.className = 'toast';
+    toast.textContent = message;
+    document.body.appendChild(toast);
+    setTimeout(() => toast.classList.add('show'), 10);
+    setTimeout(() => {
+        toast.classList.remove('show');
+        setTimeout(() => toast.remove(), 500);
+    }, duration);
 }
 
 // Збереження CSV в файл
@@ -126,10 +155,12 @@ function downloadCSV() {
     const blob = new Blob([csvText], {type: 'text/csv;charset=utf-8'});
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
+    const fileName = document.getElementById('fileNameInput').value || 'file';
     a.href = url;
-    a.download = 'file.csv';
+    a.download = `${fileName}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+    showToast('CSV збережено!');
 }
 
 // Копіювання посилання на сайт з Data URL (UTF-8)
@@ -140,9 +171,10 @@ function copyDataURL() {
     bytes.forEach(b => binary += String.fromCharCode(b));
     const base64 = btoa(binary);
     const dataURL = encodeURIComponent(`data:text/csv;charset=utf-8;base64,${base64}`);
-    const siteURL = `${window.location.origin}${window.location.pathname}?csv=${dataURL}`;
+    const fileName = encodeURIComponent(document.getElementById('fileNameInput').value || 'file');
+    const siteURL = `${window.location.origin}${window.location.pathname}?csv=${dataURL}&name=${fileName}`;
     navigator.clipboard.writeText(siteURL).then(() => {
-        alert('Посилання скопійовано у буфер обміну!');
+        showToast('Посилання скопійовано у буфер обміну!');
     });
 }
 
@@ -168,6 +200,10 @@ function loadCSVFromURL() {
             const text = new TextDecoder('utf-8').decode(bytes);
             csvData = parseCSV(text);
             renderTable();
+            // Встановлюємо ім’я файлу з параметра
+            if (params.has('name')) {
+                document.getElementById('fileNameInput').value = decodeURIComponent(params.get('name'));
+            }
         } catch (e) {
             console.error('Не вдалося завантажити CSV з URL');
         }
