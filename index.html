@@ -71,6 +71,9 @@
 
 <div id="tableContainer"></div>
 
+<!-- бібліотека pako для gzip -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+
 <script>
 let csvData = [];
 
@@ -115,7 +118,6 @@ document.getElementById('fileInput').addEventListener('change', e => {
     reader.onload = () => {
         csvData = parseCSV(reader.result);
         renderTable();
-        // Авто-встановлення імені файлу
         const nameInput = document.getElementById('fileNameInput');
         if (!nameInput.value) nameInput.value = file.name.replace(/\.csv$/i, '');
     };
@@ -163,16 +165,20 @@ function downloadCSV() {
     showToast('CSV збережено!');
 }
 
-// Копіювання посилання на сайт з Data URL (UTF-8)
+// Копіювання посилання (gzip + base64)
 function copyDataURL() {
     const csvText = generateCSV(csvData);
     const bytes = new TextEncoder().encode(csvText);
+
+    // Стискаємо gzip
+    const compressed = pako.gzip(bytes);
     let binary = '';
-    bytes.forEach(b => binary += String.fromCharCode(b));
+    compressed.forEach(b => binary += String.fromCharCode(b));
     const base64 = btoa(binary);
-    const dataURL = encodeURIComponent(`data:text/csv;charset=utf-8;base64,${base64}`);
+
     const fileName = encodeURIComponent(document.getElementById('fileNameInput').value || 'file');
-    const siteURL = `${window.location.origin}${window.location.pathname}?csv=${dataURL}&name=${fileName}`;
+    const siteURL = `${window.location.origin}${window.location.pathname}?name=${fileName}&zip=1&csv=${encodeURIComponent(base64)}`;
+
     navigator.clipboard.writeText(siteURL).then(() => {
         showToast('Посилання скопійовано у буфер обміну!');
     });
@@ -181,7 +187,7 @@ function copyDataURL() {
 // Додати новий рядок
 function addRow() {
     if (csvData.length === 0) {
-        csvData.push(['']); // Перший рядок, якщо таблиця порожня
+        csvData.push(['']);
     } else {
         const cols = csvData[0].length;
         csvData.push(Array(cols).fill(''));
@@ -194,18 +200,26 @@ function loadCSVFromURL() {
     const params = new URLSearchParams(window.location.search);
     if (params.has('csv')) {
         try {
-            const dataURL = decodeURIComponent(params.get('csv'));
-            const base64 = dataURL.split(',')[1];
-            const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
-            const text = new TextDecoder('utf-8').decode(bytes);
+            const base64 = params.get('csv');
+            const binary = atob(base64);
+            const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+
+            let text;
+            if (params.get('zip') === '1') {
+                const decompressed = pako.ungzip(bytes);
+                text = new TextDecoder('utf-8').decode(decompressed);
+            } else {
+                text = new TextDecoder('utf-8').decode(bytes);
+            }
+
             csvData = parseCSV(text);
             renderTable();
-            // Встановлюємо ім’я файлу з параметра
+
             if (params.has('name')) {
                 document.getElementById('fileNameInput').value = decodeURIComponent(params.get('name'));
             }
         } catch (e) {
-            console.error('Не вдалося завантажити CSV з URL');
+            console.error('Не вдалося завантажити CSV з URL', e);
         }
     }
 }
